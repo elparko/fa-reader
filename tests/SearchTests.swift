@@ -237,6 +237,57 @@ private func percentile95(_ values: [Double]) -> Double {
     #expect(try searcher.search("thyroid").count == 2)
 }
 
+@Test func parsePageQueryRecognizesPageFormats() {
+    #expect(Searcher.parsePageQuery("346") == .printedOrPDF("346"))
+    #expect(Searcher.parsePageQuery("p. 346") == .printedOrPDF("346"))
+    #expect(Searcher.parsePageQuery("page 346") == .printedOrPDF("346"))
+    #expect(Searcher.parsePageQuery("pdf 367") == .pdf(366))
+    #expect(Searcher.parsePageQuery("346 mg") == nil)
+    #expect(Searcher.parsePageQuery("hyperthyroidism") == nil)
+}
+
+@Test func singleNumberPrioritizesPrintedPageOverTextMatches() throws {
+    let store = try makeStore()
+    // Page index 366 has printed page number "346" (offset -20 in addPage)
+    try addPage(store.db, 366, "Loop diuretics inhibit NKCC2 in the thick ascending limb")
+    try addPage(store.db, 50, "See page 346 for loop diuretics and table 346 details")
+    let searcher = Searcher(database: store.db)
+
+    let results = try searcher.search("346")
+    #expect(results.first?.kind == .page)
+    #expect(results.first?.page == 366)
+    #expect(results.contains { $0.kind == .book && $0.page == 50 })
+
+    let pdfJump = try searcher.search("pdf 51")
+    #expect(pdfJump.first?.kind == .page)
+    #expect(pdfJump.first?.page == 50)
+}
+
+@Test func indexAndGlossaryPagesMoveToEnd() throws {
+    let store = try makeStore()
+    try addPage(store.db, 800, "Index\nAldosterone, 346, 347, 512, 601\nAldosterone antagonists, 346, 348, 514")
+    try addPage(store.db, 120, "Aldosterone increases sodium reabsorption in the collecting duct")
+    try addPage(store.db, 820, "Glossary\nAldosterone: mineralocorticoid hormone")
+    let sections = [
+        FACore.Section(id: 0, title: "Renal", start: 100, end: 150),
+        FACore.Section(id: 1, title: "Index", start: 790, end: 815),
+        FACore.Section(id: 2, title: "Glossary", start: 816, end: 840),
+    ]
+    let demoted = Searcher.backMatterPages(in: sections)
+    #expect(demoted.contains(800))
+    #expect(demoted.contains(820))
+    #expect(!demoted.contains(120))
+
+    let searcher = Searcher(database: store.db)
+    let results = try searcher.search("aldosterone", demotedPages: demoted)
+    #expect(results.first?.page == 120)
+    #expect(results.last?.page == 800 || results.last?.page == 820)
+
+    // Even without section metadata, text heuristic demotes index-style page-number lists
+    let heuristicOnly = try searcher.search("aldosterone")
+    #expect(heuristicOnly.first?.page == 120)
+}
+
 @Test func syntheticBookLatency() throws {
     let store = try makeStore()
     let db = store.db

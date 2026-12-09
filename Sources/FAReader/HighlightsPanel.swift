@@ -99,6 +99,7 @@ extension AppModel {
 struct HighlightsPanel: View {
     @ObservedObject var model: AppModel
     @ObservedObject var browser: HighlightBrowser
+    @State private var showOptions = false
 
     var body: some View {
         let groups = model.browserGroups
@@ -109,10 +110,13 @@ struct HighlightsPanel: View {
             if model.allHighlights.isEmpty {
                 empty("No highlights yet", "Select text and pick a color in the bar that pops up.")
             } else if groups.isEmpty {
-                VStack(spacing: 8) {
-                    empty("No highlights match", "")
+                VStack(spacing: 10) {
+                    empty("No highlights match", "Try widening the section, page range, or color filters.")
                     Button("Clear Filters") { browser.reset() }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 list(groups)
             }
@@ -120,9 +124,15 @@ struct HighlightsPanel: View {
     }
 
     private func empty(_ title: String, _ detail: String) -> some View {
-        VStack(spacing: 4) {
+        VStack(spacing: 5) {
+            Image(systemName: "highlighter")
+                .font(.title2)
+                .foregroundStyle(.tertiary)
+                .padding(.bottom, 2)
             Text(title).font(.headline).foregroundStyle(.secondary)
-            if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.tertiary).multilineTextAlignment(.center) }
+            if !detail.isEmpty {
+                Text(detail).font(.caption).foregroundStyle(.tertiary).multilineTextAlignment(.center)
+            }
         }
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -132,71 +142,114 @@ struct HighlightsPanel: View {
 
     private func controls(groups: [HighlightGroup], shown: Int) -> some View {
         let counts = HighlightList.counts(model.allHighlights)
-        return VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 4) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Filter highlights and notes", text: $browser.text)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                TextField("Filter highlights and notes…", text: $browser.text)
                     .textFieldStyle(.plain)
+                    .font(.callout)
                 if !browser.text.isEmpty {
                     Button { browser.text = "" } label: { Image(systemName: "xmark.circle.fill") }
                         .buttonStyle(.plain)
                         .foregroundStyle(.secondary)
                 }
             }
-            .padding(.horizontal, 7)
-            .padding(.vertical, 4)
-            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.25)))
+            .padding(.horizontal, 9)
+            .padding(.vertical, 6)
+            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.11)))
 
-            HStack(spacing: 4) {
+            HStack(spacing: 5) {
                 ForEach(HighlightColor.highlightColors, id: \.self) { c in
                     colorChip(c, count: counts[c] ?? 0)
                 }
                 Spacer(minLength: 2)
-                optionsMenu(groups)
+                optionsButton(groups)
             }
 
-            HStack(spacing: 4) {
+            HStack(spacing: 6) {
                 sectionMenu
-                Spacer(minLength: 2)
-                TextField("from", text: $browser.from)
-                    .frame(width: 46)
-                    .help("First page: a book page (346) or a PDF page (pdf 367)")
-                Text("–").foregroundStyle(.secondary)
-                TextField("to", text: $browser.to)
-                    .frame(width: 46)
-                    .help("Last page: a book page (346) or a PDF page (pdf 367)")
+                HStack(spacing: 3) {
+                    Text("p.")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                    TextField("from", text: $browser.from)
+                        .textFieldStyle(.plain)
+                        .font(.caption.monospacedDigit())
+                        .frame(width: 36)
+                        .multilineTextAlignment(.center)
+                        .help("First page: a book page (346) or a PDF page (pdf 367)")
+                    Text("–").font(.caption2).foregroundStyle(.tertiary)
+                    TextField("to", text: $browser.to)
+                        .textFieldStyle(.plain)
+                        .font(.caption.monospacedDigit())
+                        .frame(width: 36)
+                        .multilineTextAlignment(.center)
+                        .help("Last page: a book page (346) or a PDF page (pdf 367)")
+                }
+                .padding(.horizontal, 7)
+                .padding(.vertical, 4)
+                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.primary.opacity(0.10)))
             }
-            .textFieldStyle(.roundedBorder)
-            .controlSize(.small)
 
-            HStack {
+            HStack(spacing: 6) {
                 Text(browser.isFiltered ? "\(shown) of \(model.allHighlights.count) highlights" : "\(shown) highlight\(shown == 1 ? "" : "s")")
-                if let tag = browser.tag { Text("#\(tag)").foregroundStyle(Color.accentColor) }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if let tag = browser.tag {
+                    Button { browser.tag = nil } label: {
+                        HStack(spacing: 3) {
+                            Text("#\(tag)")
+                            Image(systemName: "xmark")
+                                .font(.system(size: 8, weight: .bold))
+                        }
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Color.accentColor.opacity(0.14), in: Capsule())
+                        .foregroundStyle(Color.accentColor)
+                    }
+                    .buttonStyle(.plain)
+                }
+                if browser.withNotes {
+                    Text("Notes only")
+                        .font(.caption2.weight(.medium))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.primary.opacity(0.07), in: Capsule())
+                        .foregroundStyle(.secondary)
+                }
                 Spacer()
                 if browser.isFiltered {
-                    Button("Clear Filters") { browser.reset() }.buttonStyle(.link)
+                    Button("Clear") { browser.reset() }
+                        .buttonStyle(.plain)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
                 }
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
         }
-        .padding(10)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 9)
     }
 
     private func colorChip(_ c: HighlightColor, count: Int) -> some View {
         let on = browser.colors.contains(c)
         return Button {
-            if on { browser.colors.remove(c) } else { browser.colors.insert(c) }
-        } label: {
-            HStack(spacing: 3) {
-                Circle().fill(swatch(c)).frame(width: 11, height: 11)
-                Text("\(count)").font(.caption.monospacedDigit())
+            withAnimation(.easeOut(duration: 0.12)) {
+                if on { browser.colors.remove(c) } else { browser.colors.insert(c) }
             }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 3)
-            .background(on ? swatch(c).opacity(0.35) : Color.primary.opacity(0.05), in: Capsule())
-            .overlay(Capsule().strokeBorder(on ? swatch(c) : Color.clear, lineWidth: 1.5))
+        } label: {
+            HStack(spacing: 4) {
+                Circle().fill(swatch(c)).frame(width: 9, height: 9)
+                Text("\(count)").font(.caption2.weight(.semibold).monospacedDigit())
+            }
+            .padding(.horizontal, 7)
+            .padding(.vertical, 4)
+            .background(on ? swatch(c).opacity(0.28) : Color(nsColor: .controlBackgroundColor), in: Capsule())
+            .overlay(Capsule().strokeBorder(on ? swatch(c) : Color.primary.opacity(0.10), lineWidth: on ? 1.5 : 1))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -207,33 +260,26 @@ struct HighlightsPanel: View {
         SectionMenu(model: model, browser: browser, page: model.pageState)
     }
 
-    private func optionsMenu(_ groups: [HighlightGroup]) -> some View {
-        Menu {
-            Picker("Group by", selection: $browser.grouping) {
-                ForEach(HighlightGrouping.allCases) { Text($0.name).tag($0) }
-            }
-            Picker("Sort", selection: $browser.order) {
-                ForEach(HighlightOrder.allCases) { Text($0.name).tag($0) }
-            }
-            Divider()
-            Toggle("Only Highlights with Notes", isOn: $browser.withNotes)
-            if !model.tags.isEmpty {
-                Picker("Tag", selection: $browser.tag) {
-                    Text("Any tag").tag(String?.none)
-                    ForEach(model.tags, id: \.self) { Text("#\($0)").tag(String?.some($0)) }
-                }
-            }
-            Toggle("Show Page Images", isOn: $browser.showContext)
-            Divider()
-            Button("Copy List as Markdown") { model.copyMarkdown(groups) }
-            Button("Tidy Overlapping Highlights…") { model.tidyHighlights() }
+    private func optionsButton(_ groups: [HighlightGroup]) -> some View {
+        Button {
+            showOptions.toggle()
         } label: {
-            Image(systemName: "line.3.horizontal.decrease.circle")
+            HStack(spacing: 4) {
+                Image(systemName: "line.3.horizontal.decrease")
+                    .font(.system(size: 10.5, weight: .semibold))
+                Text("Group")
+                    .font(.caption2.weight(.semibold))
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.primary.opacity(0.10)))
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
+        .buttonStyle(.plain)
         .help("Group, sort, tag filter, page images, copy, tidy")
+        .popover(isPresented: $showOptions, arrowEdge: .bottom) {
+            HighlightOptionsPopover(model: model, browser: browser, groups: groups, dismiss: { showOptions = false })
+        }
     }
 
     // MARK: List
@@ -249,11 +295,17 @@ struct HighlightsPanel: View {
                             rows(g)
                         } header: {
                             HStack(spacing: 5) {
-                                if let c = g.color { Circle().fill(swatch(c)).frame(width: 9, height: 9) }
-                                Text(g.title).lineLimit(1)
+                                if let c = g.color { Circle().fill(swatch(c)).frame(width: 8, height: 8) }
+                                Text(g.title)
+                                    .font(.caption2.weight(.semibold))
+                                    .textCase(.uppercase)
+                                    .lineLimit(1)
                                 Spacer()
-                                Text("\(g.highlights.count)").monospacedDigit().foregroundStyle(.secondary)
+                                Text("\(g.highlights.count)")
+                                    .font(.caption2.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(.secondary)
                             }
+                            .padding(.top, 2)
                         }
                     }
                 }
@@ -273,10 +325,13 @@ struct HighlightsPanel: View {
 
     private func rows(_ g: HighlightGroup) -> some View {
         ForEach(g.highlights) { h in
-            HighlightRow(model: model, highlight: h, showContext: browser.showContext,
+            HighlightRow(model: model, highlight: h, isSelected: browser.selectedID == h.id,
+                         showContext: browser.showContext,
                          showSection: browser.grouping != .section)
                 .tag(h.id)
                 .id(h.id)
+                .listRowInsets(EdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8))
+                .listRowSeparator(.hidden)
                 .contextMenu { menu(h) }
         }
     }
@@ -301,48 +356,186 @@ struct HighlightsPanel: View {
     }
 }
 
+private struct HighlightOptionsPopover: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var browser: HighlightBrowser
+    let groups: [HighlightGroup]
+    let dismiss: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Group Highlights By")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .textCase(.uppercase)
+                Picker("Group by", selection: $browser.grouping) {
+                    ForEach(HighlightGrouping.allCases) { Text($0.name).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Sort Order")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .textCase(.uppercase)
+                Picker("Sort", selection: $browser.order) {
+                    ForEach(HighlightOrder.allCases) { Text($0.name).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
+
+            VStack(spacing: 8) {
+                Toggle("Show PDF Page Crops", isOn: $browser.showContext)
+                Toggle("Only Highlights with Notes", isOn: $browser.withNotes)
+            }
+            .toggleStyle(.switch)
+            .controlSize(.small)
+
+            if !model.tags.isEmpty {
+                Divider()
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Filter by Tag")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .textCase(.uppercase)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 5) {
+                            ForEach(model.tags, id: \.self) { t in
+                                let on = browser.tag == t
+                                Button {
+                                    browser.tag = on ? nil : t
+                                } label: {
+                                    Text("#\(t)")
+                                        .font(.caption2.weight(on ? .semibold : .medium))
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 3.5)
+                                        .background(on ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.06), in: Capsule())
+                                        .foregroundStyle(on ? Color.accentColor : Color.secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 4) {
+                Button {
+                    model.copyMarkdown(groups)
+                    dismiss()
+                } label: {
+                    Label("Copy Filtered List as Markdown", systemImage: "doc.on.doc")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    dismiss()
+                    model.tidyHighlights()
+                } label: {
+                    Label("Tidy Overlapping Highlights…", systemImage: "sparkles")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(.plain)
+            }
+            .font(.callout)
+        }
+        .padding(14)
+        .frame(width: 290)
+    }
+}
+
 private struct HighlightRow: View {
     let model: AppModel
     let highlight: Highlight
+    let isSelected: Bool
     let showContext: Bool
     let showSection: Bool
+    @State private var hovering = false
 
     var body: some View {
         let h = highlight
-        HStack(alignment: .top, spacing: 8) {
+        HStack(alignment: .top, spacing: 0) {
             RoundedRectangle(cornerRadius: 2)
                 .fill(swatch(h.highlightColor))
-                .frame(width: 4)
-            VStack(alignment: .leading, spacing: 4) {
+                .frame(width: 3.5)
+                .padding(.vertical, 8)
+
+            VStack(alignment: .leading, spacing: 6) {
                 Text(h.highlightColor == .noteOnly && h.text.isEmpty ? "Note" : h.text)
                     .font(.callout)
+                    .foregroundStyle(.primary)
                     .lineLimit(5)
+
                 if !h.note.isEmpty {
-                    Label {
-                        Text(h.note).lineLimit(4)
-                    } icon: {
+                    HStack(alignment: .top, spacing: 5) {
                         Image(systemName: "note.text")
+                            .font(.caption2)
+                            .foregroundStyle(Color.accentColor)
+                            .padding(.top, 2)
+                        Text(h.note)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(4)
                     }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
+
                 if showContext, h.highlightColor != .noteOnly, !h.rects.isEmpty {
                     HighlightCrop(model: model, highlight: h)
                 }
+
                 HStack(spacing: 4) {
                     Text(model.label(h.page))
+                        .monospacedDigit()
                     if showSection, let title = model.sectionTitle(h.page) {
                         Text("·")
                         Text(title).lineLimit(1).truncationMode(.tail)
                     }
-                    Spacer(minLength: 4)
+                    Text("·")
                     Text(Date(timeIntervalSince1970: h.created), format: .dateTime.month(.abbreviated).day())
+                    Spacer(minLength: 4)
+                    if hovering || isSelected {
+                        HStack(spacing: 8) {
+                            Button("Copy") {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(h.text, forType: .string)
+                            }
+                            .buttonStyle(.plain)
+                            Button("Note") {
+                                model.goToHighlight(id: h.id, page: h.page)
+                                model.focusNote()
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(Color.accentColor)
+                    }
                 }
                 .font(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.tertiary)
             }
+            .padding(.leading, 9)
+            .padding(.trailing, 10)
+            .padding(.vertical, 9)
         }
-        .padding(.vertical, 3)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(isSelected ? Color.accentColor.opacity(0.55) : Color.primary.opacity(0.08), lineWidth: isSelected ? 1.5 : 1)
+        )
+        .onHover { hovering = $0 }
     }
 }
 
@@ -357,11 +550,11 @@ struct HighlightCrop: View {
             if let image {
                 Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
             } else {
-                Rectangle().fill(.quaternary).frame(height: 48)
+                Rectangle().fill(.quaternary).frame(height: 44)
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 4))
-        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.secondary.opacity(0.25), lineWidth: 0.5))
+        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5))
         .task(id: "\(highlight.id)|\(highlight.color)|\(highlight.rects.hashValue)") {
             let rects = highlight.rects.map { CGRect(x: $0.x, y: $0.y, width: $0.w, height: $0.h) }
             image = await model.thumbnailer?.crop(page: highlight.page, rects: rects, color: highlight.highlightColor.rgb, width: 280)
@@ -398,10 +591,24 @@ private struct SectionMenu: View {
                 }
             }
         } label: {
-            Text(title).lineLimit(1).truncationMode(.middle)
+            HStack(spacing: 4) {
+                Text(title)
+                    .font(.caption.weight(.medium))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 2)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.primary.opacity(0.10)))
         }
         .menuStyle(.borderlessButton)
-        .fixedSize(horizontal: false, vertical: true)
+        .menuIndicator(.hidden)
+        .frame(maxWidth: .infinity)
         .help("Show highlights from one section")
     }
 }

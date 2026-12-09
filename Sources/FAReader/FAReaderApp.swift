@@ -147,6 +147,8 @@ struct AppCommands: Commands {
         }
         CommandGroup(after: .textEditing) {
             Button("Search") { model.focusSearch() }.keyboardShortcut("f")
+            Button("Go to Page…") { model.showPageJump = true }.keyboardShortcut("l")
+                .disabled(model.document == nil)
             Button("Next Result") { model.moveResult(1) }.keyboardShortcut("g")
                 .disabled(model.results.isEmpty)
             Button("Previous Result") { model.moveResult(-1) }.keyboardShortcut("g", modifiers: [.command, .shift])

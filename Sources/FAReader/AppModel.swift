@@ -31,12 +31,12 @@ final class SearchRunner: @unchecked Sendable {
 
     func cancel() { bump() }
 
-    func run(_ text: String, filter: SearchFilter, completion: @escaping @Sendable ([SearchResult], Double) -> Void) {
+    func run(_ text: String, filter: SearchFilter, demotedPages: Set<Int> = [], completion: @escaping @Sendable ([SearchResult], Double) -> Void) {
         let gen = bump()
         queue.async {
             guard self.current == gen else { return }
             let start = DispatchTime.now().uptimeNanoseconds
-            let out = (try? self.searcher.search(text, filter: filter)) ?? []
+            let out = (try? self.searcher.search(text, filter: filter, demotedPages: demotedPages)) ?? []
             let ms = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6
             guard self.current == gen else { return }
             completion(out, ms)
@@ -106,6 +106,7 @@ final class PageState: ObservableObject {
     @Published var label = ""
     @Published var index = 0
     @Published var section: FACore.Section?
+    @Published var scalePercent = 100
 }
 
 @MainActor
@@ -140,17 +141,23 @@ final class AppModel: ObservableObject {
         didSet {
             if query != oldValue, !query.isEmpty { showResultsPanel = true }
             if query.isEmpty {
+                resultKindFilter = nil
                 runSearch()
             } else {
                 searchWork?.cancel()
                 let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.runSearch() } }
                 searchWork = work
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+                let delay: Double = Searcher.parsePageQuery(query) != nil ? 0.04 : 0.08
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
             }
         }
     }
     private var searchWork: DispatchWorkItem?
     @Published var showResultsPanel = false
+    @Published var showPageJump = false
+    @Published var resultKindFilter: ResultKind? = nil
+    @Published private(set) var sectionHighlightCounts: [Int: Int] = [:]
+    private var backMatterPages: Set<Int> = []
     @Published var notesShown = UserDefaults.standard.bool(forKey: "notesShown") {
         didSet {
             if !isTestRun { UserDefaults.standard.set(notesShown, forKey: "notesShown") }
@@ -322,7 +329,10 @@ final class AppModel: ObservableObject {
             }
         }
         center.addObserver(forName: .PDFViewScaleChanged, object: pdfView, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.placeColorPopup() }
+            MainActor.assumeIsolated {
+                self?.updateScalePercent()
+                self?.placeColorPopup()
+            }
         }
         center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.sync() }
@@ -462,8 +472,10 @@ final class AppModel: ObservableObject {
         pdfURL = url
         document = doc
         sections = loaded.sections
+        backMatterPages = Searcher.backMatterPages(in: loaded.sections)
         pdfView.document = doc
         pdfView.autoScales = true
+        updateScalePercent()
         watchScrolling()
         if let lastPage, let page = doc.page(at: lastPage) {
             pdfView.go(to: page)
@@ -806,10 +818,15 @@ final class AppModel: ObservableObject {
 
     // MARK: Zoom
 
-    func zoomIn() { pdfView.autoScales = false; pdfView.zoomIn(nil) }
-    func zoomOut() { pdfView.autoScales = false; pdfView.zoomOut(nil) }
-    func actualSize() { pdfView.autoScales = false; pdfView.scaleFactor = 1 }
-    func fitWidth() { pdfView.autoScales = true }
+    func updateScalePercent() {
+        let pct = max(10, Int((pdfView.scaleFactor * 100).rounded()))
+        if pageState.scalePercent != pct { pageState.scalePercent = pct }
+    }
+
+    func zoomIn() { pdfView.autoScales = false; pdfView.zoomIn(nil); updateScalePercent() }
+    func zoomOut() { pdfView.autoScales = false; pdfView.zoomOut(nil); updateScalePercent() }
+    func actualSize() { pdfView.autoScales = false; pdfView.scaleFactor = 1; updateScalePercent() }
+    func fitWidth() { pdfView.autoScales = true; updateScalePercent() }
 
     // MARK: Rendering highlights
 
@@ -853,10 +870,30 @@ final class AppModel: ObservableObject {
         pdfView.annotationsChanged(on: page)
     }
 
+    private func recomputeSectionCounts() {
+        guard !sections.isEmpty else { sectionHighlightCounts = [:]; return }
+        var direct: [Int: Int] = [:]
+        var parentTotals: [String: Int] = [:]
+        for h in allHighlights {
+            guard let sec = Sections.section(for: h.page, in: sections) else { continue }
+            direct[sec.id, default: 0] += 1
+            if let parent = sec.parent {
+                parentTotals[parent, default: 0] += 1
+            }
+        }
+        var out = direct
+        for s in sections where s.parent == nil {
+            let sum = (direct[s.id] ?? 0) + (parentTotals[s.title] ?? 0)
+            if sum > 0 { out[s.id] = sum }
+        }
+        if sectionHighlightCounts != out { sectionHighlightCounts = out }
+    }
+
     func reconcile() {
         guard let store else { return }
         let all = (try? store.highlights()) ?? []
         if allHighlights != all { allHighlights = all }
+        recomputeSectionCounts()
         let byPage = Dictionary(grouping: all, by: \.page)
         for page in Set(rendered.keys).union(byPage.keys) {
             let new = byPage[page] ?? []
@@ -869,6 +906,7 @@ final class AppModel: ObservableObject {
     private func reconcile(applying ops: [PendingOp]) {
         let (all, pages) = HighlightList.applying(ops, to: allHighlights)
         if allHighlights != all { allHighlights = all }
+        recomputeSectionCounts()
         for page in pages {
             let new = all.filter { $0.page == page }
             if rendered[page] ?? [] != new { render(page: page, highlights: new) }
@@ -944,7 +982,7 @@ final class AppModel: ObservableObject {
         let p = NSPopover()
         p.behavior = .applicationDefined
         p.animates = false
-        p.contentViewController = NSHostingController(rootView: InspectorView(model: self).frame(width: 280))
+        p.contentViewController = NSHostingController(rootView: InspectorView(model: self).frame(width: 320))
         p.show(relativeTo: rect.intersection(pdfView.bounds), of: pdfView, preferredEdge: pdfView.isFlipped ? .maxY : .minY)
         popover = p
         ignoreScrollUntil = Date().addingTimeInterval(0.4)
@@ -1390,9 +1428,17 @@ final class AppModel: ObservableObject {
         select(id, showNote: showNote)
     }
 
+    var filteredResults: [SearchResult] {
+        guard let kind = resultKindFilter else { return results }
+        return results.filter { $0.kind == kind }
+    }
+
     func open(result r: SearchResult) {
         hideColorPopup()
-        if let id = r.highlightID {
+        if r.kind == .page {
+            goTo(page: r.page)
+            clearMatches()
+        } else if let id = r.highlightID {
             goToHighlight(id: id, page: r.page, showNote: false)
         } else {
             goTo(page: r.page)
@@ -1443,15 +1489,16 @@ final class AppModel: ObservableObject {
 
     func moveResult(_ delta: Int) {
         if deferUntilSearchDone({ [self] in moveResult(delta) }) { return }
-        guard !results.isEmpty else { return }
-        let current = selectedResultID.flatMap { id in results.firstIndex { $0.id == id } }
-        let next = current.map { min(max($0 + delta, 0), results.count - 1) } ?? (delta < 0 ? results.count - 1 : 0)
-        selectedResultID = results[next].id
+        let list = filteredResults
+        guard !list.isEmpty else { return }
+        let current = selectedResultID.flatMap { id in list.firstIndex { $0.id == id } }
+        let next = current.map { min(max($0 + delta, 0), list.count - 1) } ?? (delta < 0 ? list.count - 1 : 0)
+        selectedResultID = list[next].id
     }
 
     func openSelectedResult() {
         if deferUntilSearchDone({ [self] in openSelectedResult() }) { return }
-        guard let id = selectedResultID, let r = results.first(where: { $0.id == id }) else { return }
+        guard let id = selectedResultID, let r = filteredResults.first(where: { $0.id == id }) ?? results.first(where: { $0.id == id }) else { return }
         open(result: r)
     }
 
@@ -1630,7 +1677,8 @@ final class AppModel: ObservableObject {
             return
         }
         searchInFlight = true
-        runner.run(text, filter: filter) { [weak self] found, ms in
+        let demoted = backMatterPages
+        runner.run(text, filter: filter, demotedPages: demoted) { [weak self] found, ms in
             Task { @MainActor in
                 guard let self, self.searchSeq == seq else { return }
                 self.searchInFlight = false

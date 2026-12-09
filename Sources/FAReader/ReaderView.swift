@@ -2,6 +2,7 @@ import AppKit
 import FACore
 import PDFKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 final class HighlightPDFView: PDFView {
     var onHit: ((String?) -> Void)?
@@ -271,90 +272,57 @@ struct ContentView: View {
     var body: some View {
         NavigationSplitView(columnVisibility: visibility) {
             SidebarView(model: model)
-                .navigationSplitViewColumnWidth(min: 110, ideal: model.pagesOnly ? 150 : model.sidebarMode == .highlights ? 320 : 290, max: 480)
+                .navigationSplitViewColumnWidth(min: 140, ideal: model.pagesOnly ? 160 : model.sidebarMode == .highlights ? 336 : 300, max: 480)
         } detail: {
             HSplitView {
-            ReaderView(model: model)
-                .overlay(alignment: .topTrailing) {
-                    if !sidebarShown, model.isSearching, model.showResultsPanel {
-                        SearchResultsView(model: model, pagesOnly: false, onClose: { model.showResultsPanel = false })
-                            .frame(width: 340)
-                            .frame(maxHeight: 520)
-                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
-                            .shadow(radius: 8)
-                            .padding(10)
-                    }
-                }
-                .overlay(alignment: .bottom) { UndoNotice(model: model) }
-                .overlay {
-                    if model.document == nil {
-                        VStack(spacing: 14) {
-                            Text(Branding.displayName)
-                                .font(.largeTitle.weight(.semibold))
-                            Text("Open a PDF to read, highlight, and keep notes.")
-                                .foregroundStyle(.secondary)
-                                .multilineTextAlignment(.center)
-                            Button("Open PDF…") { model.openPanel() }
-                                .buttonStyle(.borderedProminent)
-                                .controlSize(.large)
+                ReaderView(model: model)
+                    .overlay(alignment: .topTrailing) {
+                        if !sidebarShown, model.isSearching, model.showResultsPanel {
+                            SearchResultsView(model: model, pagesOnly: false, onClose: { model.showResultsPanel = false })
+                                .frame(width: 356)
+                                .frame(maxHeight: 540)
+                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.10)))
+                                .shadow(color: .black.opacity(0.16), radius: 14, y: 6)
+                                .padding(12)
+                                .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .topTrailing)))
                         }
-                        .padding(32)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(.background)
                     }
-                }
-                .frame(minWidth: 300)
+                    .overlay(alignment: .bottom) { UndoNotice(model: model) }
+                    .overlay {
+                        if model.document == nil {
+                            WelcomeView(model: model)
+                        }
+                    }
+                    .frame(minWidth: 300)
                 if model.notesShown {
                     NotesPane(model: model)
-                        .frame(minWidth: 260, idealWidth: 380)
+                        .frame(minWidth: 260, idealWidth: 360)
                 }
             }
-                .toolbar {
-                    ToolbarItem(placement: .principal) {
-                        PageLabelText(page: model.pageState)
-                    }
-                    ToolbarItemGroup {
-                        Toggle(isOn: $model.highlighterOn) {
-                            Label("Highlighter", systemImage: "highlighter")
-                        }
-                        .toggleStyle(.button)
-                        .disabled(model.document == nil)
-                        .help(model.highlighterOn ? "Highlighter on: selected text is highlighted \(model.penColor.name). Esc turns it off."
-                                                  : "Highlighter off: turn on to highlight text as you select it")
-                        ForEach(HighlightColor.highlightColors, id: \.self) { c in
-                            Button { model.toolbarColor(c) } label: {
-                                ColorDot(color: c, current: model.penColor == c, armed: model.highlighterOn)
-                            }
-                            .accessibilityLabel(c.name.capitalized)
-                            .disabled(model.document == nil)
-                            .help("\(c.name.capitalized) (⌘\(c.rawValue))")
-                        }
-                    }
-                    ToolbarItemGroup {
-                        ControlGroup {
-                            Button { model.zoomOut() } label: { Image(systemName: "minus.magnifyingglass") }
-                                .help("Zoom out (Cmd+-)")
-                                .disabled(model.document == nil)
-                            Button { model.zoomIn() } label: { Image(systemName: "plus.magnifyingglass") }
-                                .help("Zoom in (Cmd+=)")
-                                .disabled(model.document == nil)
-                        }
-                        Button { model.showHighlightList() } label: {
-                            Label("Highlights", systemImage: "list.bullet.rectangle")
-                        }
-                        .help("List highlights by color, section and page (⇧⌘H)")
-                        Toggle(isOn: $model.notesShown) { Label("Notes", systemImage: "note.text") }
-                            .toggleStyle(.button)
-                            .disabled(model.document == nil)
-                            .help("Show the markdown notes for this section (Cmd+Option+N)")
-                        Menu {
-                            Button("Actual Size") { model.actualSize() }
-                            Button("Fit Width") { model.fitWidth() }
-                        } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
-                            .disabled(model.document == nil)
-                            .help("Zoom options")
+            .animation(.easeOut(duration: 0.16), value: model.showResultsPanel)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    HStack(spacing: 10) {
+                        PageJumpButton(model: model, page: model.pageState)
+                        ToolbarPenCapsule(model: model)
                     }
                 }
+                ToolbarItemGroup(placement: .primaryAction) {
+                    ToolbarZoomPill(model: model, page: model.pageState)
+                    Button { model.showHighlightList() } label: {
+                        Label("Highlights", systemImage: "highlighter")
+                    }
+                    .disabled(model.document == nil)
+                    .help("Show Highlights sidebar (⇧⌘H)")
+                    Toggle(isOn: $model.notesShown) {
+                        Label("Notes", systemImage: "note.text")
+                    }
+                    .toggleStyle(.button)
+                    .disabled(model.document == nil)
+                    .help("Toggle section Markdown notes (⌥⌘N)")
+                }
+            }
         }
         .searchable(text: $model.query, placement: .toolbar, prompt: SidebarView.searchPlaceholder)
         .onSubmit(of: .search) {
@@ -364,7 +332,346 @@ struct ContentView: View {
         .sheet(isPresented: $model.showHistory) { HistoryView(model: model) }
         .sheet(isPresented: $model.showImport) { ImportView(model: model) }
         .navigationTitle(model.bookTitle)
+        .navigationSubtitle(model.pageState.section?.title ?? "")
         .task { model.start() }
+    }
+}
+
+private struct PageJumpButton: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var page: PageState
+
+    var body: some View {
+        Button {
+            model.showPageJump.toggle()
+        } label: {
+            HStack(spacing: 5) {
+                Text(page.label.isEmpty ? "No Book" : page.label)
+                    .font(.callout.weight(.medium).monospacedDigit())
+                    .foregroundStyle(page.label.isEmpty ? .tertiary : .primary)
+                if !page.label.isEmpty {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
+        }
+        .buttonStyle(.plain)
+        .disabled(model.document == nil)
+        .help("Jump to page or chapter (⌘L)")
+        .popover(isPresented: $model.showPageJump, arrowEdge: .bottom) {
+            PageJumpPopover(model: model)
+        }
+    }
+}
+
+private struct PageJumpPopover: View {
+    @ObservedObject var model: AppModel
+    @State private var input = ""
+    @FocusState private var focused: Bool
+
+    private var matchingSections: [FACore.Section] {
+        let q = input.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty, Int(q) == nil, !q.hasPrefix("pdf") else {
+            return Array(model.sections.filter { $0.parent == nil }.prefix(6))
+        }
+        return Array(model.sections.filter { $0.title.lowercased().contains(q) }.prefix(8))
+    }
+
+    private var resolvedPage: Int? {
+        model.pageIndex(for: input)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.right.circle")
+                    .foregroundStyle(.secondary)
+                TextField("Page (e.g. 346, pdf 367) or chapter…", text: $input)
+                    .textFieldStyle(.plain)
+                    .focused($focused)
+                    .onSubmit { submit() }
+                if let page = resolvedPage {
+                    Text(model.label(page))
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(Color.accentColor)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.accentColor.opacity(0.12), in: Capsule())
+                }
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 6)
+            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.accentColor.opacity(focused ? 0.55 : 0.2), lineWidth: 1))
+
+            if !matchingSections.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(input.isEmpty ? "Chapters" : "Matching Chapters")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .textCase(.uppercase)
+                        .padding(.horizontal, 4)
+                    ForEach(matchingSections) { sec in
+                        Button {
+                            model.goTo(page: sec.start)
+                            model.showPageJump = false
+                        } label: {
+                            HStack {
+                                Text(sec.title)
+                                    .font(.callout)
+                                    .lineLimit(1)
+                                Spacer()
+                                Text(model.label(sec.start))
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .background(Color.primary.opacity(0.001))
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .frame(width: 300)
+        .onAppear { focused = true }
+    }
+
+    private func submit() {
+        if let page = resolvedPage {
+            model.goTo(page: page)
+            model.showPageJump = false
+        } else if let first = matchingSections.first, !input.trimmingCharacters(in: .whitespaces).isEmpty {
+            model.goTo(page: first.start)
+            model.showPageJump = false
+        } else {
+            model.beep()
+        }
+    }
+}
+
+private struct ToolbarPenCapsule: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Button {
+                withAnimation(.easeOut(duration: 0.14)) { model.highlighterOn.toggle() }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "highlighter")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text(model.highlighterOn ? "Pen On" : "Pen")
+                        .font(.caption.weight(.semibold))
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3.5)
+                .background(
+                    model.highlighterOn ? swatch(model.penColor).opacity(0.32) : Color.clear,
+                    in: Capsule()
+                )
+                .foregroundStyle(model.highlighterOn ? Color.primary : Color.secondary)
+            }
+            .buttonStyle(.plain)
+            .help(model.highlighterOn ? "Highlighter on: selected text is highlighted \(model.penColor.name). Esc turns it off."
+                                      : "Highlighter off: turn on to highlight text as you select it")
+
+            Rectangle()
+                .fill(Color.primary.opacity(0.12))
+                .frame(width: 1, height: 14)
+
+            HStack(spacing: 3) {
+                ForEach(HighlightColor.highlightColors, id: \.self) { c in
+                    Button { model.toolbarColor(c) } label: {
+                        ColorDot(color: c, current: model.penColor == c, armed: model.highlighterOn)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(c.name.capitalized)
+                    .help("\(c.name.capitalized) (⌘\(c.rawValue))")
+                }
+            }
+        }
+        .padding(.leading, 4)
+        .padding(.trailing, 7)
+        .padding(.vertical, 3)
+        .background(Color.primary.opacity(0.055), in: Capsule())
+        .overlay(Capsule().strokeBorder(model.highlighterOn ? swatch(model.penColor).opacity(0.55) : Color.primary.opacity(0.09), lineWidth: 1))
+        .disabled(model.document == nil)
+        .opacity(model.document == nil ? 0.5 : 1)
+    }
+}
+
+private struct ToolbarZoomPill: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var page: PageState
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Button { model.zoomOut() } label: {
+                Image(systemName: "minus")
+                    .font(.system(size: 11, weight: .semibold))
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Zoom out (⌘-)")
+
+            Menu {
+                Button("Fit Width") { model.fitWidth() }
+                Button("Actual Size (100%)") { model.actualSize() }
+                Divider()
+                Button("Zoom In") { model.zoomIn() }
+                Button("Zoom Out") { model.zoomOut() }
+            } label: {
+                Text("\(page.scalePercent)%")
+                    .font(.caption.weight(.medium).monospacedDigit())
+                    .frame(minWidth: 36)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .help("Zoom options")
+
+            Button { model.zoomIn() } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 11, weight: .semibold))
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Zoom in (⌘=)")
+        }
+        .padding(.horizontal, 4)
+        .padding(.vertical, 2)
+        .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
+        .disabled(model.document == nil)
+        .opacity(model.document == nil ? 0.5 : 1)
+    }
+}
+
+private struct WelcomeView: View {
+    @ObservedObject var model: AppModel
+    @State private var isDropTargeted = false
+
+    var body: some View {
+        VStack(spacing: 20) {
+            Spacer(minLength: 16)
+
+            VStack(spacing: 12) {
+                if let icon = NSApp.applicationIconImage {
+                    Image(nsImage: icon)
+                        .resizable()
+                        .frame(width: 72, height: 72)
+                        .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
+                }
+                Text(Branding.displayName)
+                    .font(.system(size: 28, weight: .bold))
+                Text("Read, highlight, and keep synced section notes for your PDFs.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                HStack(spacing: 10) {
+                    Button {
+                        model.openPanel()
+                    } label: {
+                        Label("Open PDF…", systemImage: "doc.badge.plus")
+                            .padding(.horizontal, 6)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                }
+                .padding(.top, 4)
+            }
+
+            if !model.recentBooks.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Recent Books")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .textCase(.uppercase)
+                        .padding(.horizontal, 4)
+                    VStack(spacing: 6) {
+                        ForEach(model.recentBooks.prefix(5)) { book in
+                            Button {
+                                model.openRecent(book)
+                            } label: {
+                                HStack(spacing: 12) {
+                                    ZStack {
+                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                            .fill(Color.accentColor.opacity(0.14))
+                                            .frame(width: 34, height: 42)
+                                        Image(systemName: "doc.text.fill")
+                                            .font(.system(size: 15))
+                                            .foregroundStyle(Color.accentColor)
+                                    }
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(book.name.replacingOccurrences(of: ".pdf", with: "", options: .caseInsensitive))
+                                            .font(.callout.weight(.semibold))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(1)
+                                        Text(book.path)
+                                            .font(.caption2)
+                                            .foregroundStyle(.tertiary)
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.tertiary)
+                                }
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 9)
+                                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .frame(maxWidth: 420)
+            }
+
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.down.doc")
+                    .foregroundStyle(.secondary)
+                Text("Drop any PDF anywhere in this window to open")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .frame(maxWidth: 420)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(style: StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
+                    .foregroundStyle(isDropTargeted ? Color.accentColor : Color.primary.opacity(0.16))
+            )
+            .background(isDropTargeted ? Color.accentColor.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+            Spacer(minLength: 16)
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
+            guard let provider = providers.first else { return false }
+            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                guard let data = item as? Data, let url = URL(dataRepresentation: data, relativeTo: nil),
+                      url.pathExtension.lowercased() == "pdf" else { return }
+                Task { @MainActor in AppModel.shared.open(url) }
+            }
+            return true
+        }
     }
 }
 
@@ -530,20 +837,17 @@ struct ColorDot: View {
 
     var body: some View {
         ZStack {
-            Circle().fill(swatch(color)).frame(width: 14, height: 14)
+            Circle()
+                .fill(swatch(color))
+                .overlay(Circle().strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.75))
+                .frame(width: 14, height: 14)
             if current {
-                Circle().stroke(armed ? Color.accentColor : Color.secondary, lineWidth: 2).frame(width: 20, height: 20)
+                Circle()
+                    .stroke(armed ? Color.accentColor : Color.secondary.opacity(0.8), lineWidth: 1.8)
+                    .frame(width: 19, height: 19)
             }
         }
-        .frame(width: 22, height: 22)
-        .contentShape(Rectangle())
-    }
-}
-
-private struct PageLabelText: View {
-    @ObservedObject var page: PageState
-
-    var body: some View {
-        Text(page.label.isEmpty ? " " : page.label).monospacedDigit()
+        .frame(width: 21, height: 21)
+        .contentShape(Circle())
     }
 }
