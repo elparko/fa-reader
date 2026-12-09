@@ -324,7 +324,7 @@ struct ContentView: View {
                 }
             }
         }
-        .searchable(text: $model.query, placement: .toolbar, prompt: SidebarView.searchPlaceholder)
+        .searchable(text: $model.query, isPresented: $model.searchPresented, placement: .toolbar, prompt: SidebarView.searchPlaceholder)
         .onSubmit(of: .search) {
             model.showResultsPanel = true
             model.moveResult(1)

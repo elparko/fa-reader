@@ -154,6 +154,7 @@ final class AppModel: ObservableObject {
     }
     private var searchWork: DispatchWorkItem?
     @Published var showResultsPanel = false
+    @Published var searchPresented = false
     @Published var showPageJump = false
     @Published var resultKindFilter: ResultKind? = nil
     @Published private(set) var sectionHighlightCounts: [Int: Int] = [:]
@@ -1509,6 +1510,46 @@ final class AppModel: ObservableObject {
 
     func focusSearch() {
         guard let window = pdfView.window else { return }
+        searchPresented = true
+        showResultsPanel = true
+        let toolbarItem = window.toolbar?.items
+            .compactMap { $0 as? NSSearchToolbarItem }
+            .first { $0.searchField.placeholderString == SidebarView.searchPlaceholder }
+            ?? window.toolbar?.items.compactMap { $0 as? NSSearchToolbarItem }.first
+        func find(_ view: NSView) -> NSSearchField? {
+            if let f = view as? NSSearchField, f.placeholderString == SidebarView.searchPlaceholder { return f }
+            for sub in view.subviews { if let f = find(sub) { return f } }
+            return nil
+        }
+        func assertFocus() {
+            guard !self.searchFieldFocused else { return }
+            if let item = toolbarItem {
+                item.beginSearchInteraction()
+                if !self.searchFieldFocused {
+                    window.makeFirstResponder(item.searchField)
+                }
+            } else if let root = window.contentView?.superview, let field = find(root) {
+                window.makeFirstResponder(field)
+            }
+        }
+        assertFocus()
+        // SwiftUI's searchable and toolbar expansion can reclaim focus while re-rendering; assert again once settled.
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated { self?.ensureSearchFocus(window: window, toolbarItem: toolbarItem) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+            MainActor.assumeIsolated { self?.ensureSearchFocus(window: window, toolbarItem: toolbarItem) }
+        }
+    }
+
+    private func ensureSearchFocus(window: NSWindow, toolbarItem: NSSearchToolbarItem?) {
+        guard !searchFieldFocused, window === pdfView.window else { return }
+        if let item = toolbarItem {
+            if !searchFieldFocused {
+                window.makeFirstResponder(item.searchField)
+            }
+            return
+        }
         func find(_ view: NSView) -> NSSearchField? {
             if let f = view as? NSSearchField, f.placeholderString == SidebarView.searchPlaceholder { return f }
             for sub in view.subviews { if let f = find(sub) { return f } }
@@ -1516,12 +1557,6 @@ final class AppModel: ObservableObject {
         }
         if let root = window.contentView?.superview, let field = find(root) {
             window.makeFirstResponder(field)
-            showResultsPanel = true
-            // SwiftUI's searchable can reclaim focus while it re-renders; assert again once it settles.
-            DispatchQueue.main.async { [weak window, weak field] in
-                guard let window, let field, !self.searchFieldFocused else { return }
-                window.makeFirstResponder(field)
-            }
         }
     }
 
